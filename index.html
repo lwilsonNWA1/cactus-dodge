@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cactus Dodge 🌵</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f4e1c1">
+<style>
+  :root { --bg:#fff4dc; --ink:#2b1b10; --rail:#7a532e; --accent:#b07a3b; --danger:#c0392b; --good:#2ecc71; }
+  html,body{margin:0;height:100%}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink);display:flex;align-items:center;justify-content:center;padding:10px}
+  .card{width:min(760px,96vw);border:4px solid var(--rail);border-radius:14px;background:#fff;box-shadow:0 8px 20px rgba(0,0,0,.12);overflow:hidden}
+  header{padding:12px 16px;background:linear-gradient(#fff,#f8e9cf);border-bottom:3px solid var(--rail);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  h1{margin:0;font-size:1.2rem}
+  .stats{display:flex;gap:12px;align-items:center;font-weight:800}
+  .stat{padding:4px 8px;border:2px solid var(--rail);border-radius:8px;background:#fff8ee}
+  main{padding:10px 12px}
+  .gamewrap{display:grid;grid-template-columns:1fr;gap:10px}
+  .arena{
+    position:relative;margin:0 auto;border:3px dashed var(--accent);border-radius:12px;background:#fff;
+    width:min(420px,92vw);height:min(70vh,560px);touch-action:none;overflow:hidden;
+    background-image: linear-gradient(transparent 96%, rgba(176,122,59,.2) 96%);
+    background-size: 100% 40px;
+  }
+  .lane-line{position:absolute;top:0;bottom:0;width:3px;background:rgba(176,122,59,.35)}
+  .lane-line.l{left:33.33%}.lane-line.r{left:66.66%}
+  .player,.obstacle{
+    position:absolute; width:20%; aspect-ratio:1/1; transform:translate(-50%,-50%);
+    display:flex;align-items:center;justify-content:center; border-radius:10px;
+    font-size:1.3rem; font-weight:900;
+  }
+  .player{background:#ffe9c7; border:3px solid var(--rail);}
+  .obstacle{background:#eaeaea;border:3px solid #7b532e}
+  .hitflash{animation:flash .25s}
+  @keyframes flash{from{background:#ffe1e1}to{background:#fff}}
+  .hud{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:center}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  button{cursor:pointer;border:3px solid var(--rail);background:#ffe9c7;color:#2b1b10;padding:12px 16px;border-radius:12px;font-weight:900;font-size:1rem}
+  .start-btn{grid-column:1/-1}
+  .over{position:absolute; inset:0; background:rgba(0,0,0,.55); color:#fff; display:none; align-items:center; justify-content:center; text-align:center; padding:20px}
+  .over.active{display:flex}
+  .over .box{background:#2b1b10; border:4px solid #b07a3b; border-radius:14px; padding:16px; width:min(90%,460px)}
+  .over h2{margin:0 0 6px 0}
+  .small{opacity:.9;font-size:.9rem}
+</style>
+</head>
+<body>
+  <div class="card">
+    <header>
+      <h1>🌵 Cactus Dodge — 3 Lanes</h1>
+      <div class="stats">
+        <div class="stat">Score: <span id="score">0</span></div>
+        <div class="stat">Best: <span id="best">0</span></div>
+        <div class="stat">Speed: <span id="speed">1.0x</span></div>
+        <div class="stat">Lives: <span id="lives">3</span></div>
+      </div>
+    </header>
+    <main>
+      <div class="gamewrap">
+        <div id="arena" class="arena" aria-label="Cactus Dodge game area">
+          <div class="lane-line l" aria-hidden="true"></div>
+          <div class="lane-line r" aria-hidden="true"></div>
+          <div id="player" class="player" aria-label="cowboy">🤠</div>
+          <div id="overlay" class="over">
+            <div class="box">
+              <h2>Game Over</h2>
+              <p>Final Score: <strong id="finalScore">0</strong></p>
+              <p class="small">Tap <strong>Restart</strong> to play again.</p>
+              <div style="margin-top:10px"><button id="restartBtn">Restart</button></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud">
+          <div class="btns" style="width:min(420px,92vw)">
+            <button id="leftBtn">⬅️ Left</button>
+            <button id="rightBtn">Right ➡️</button>
+            <button id="startBtn" class="start-btn">Start</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+<script>
+(function(){
+  const arena = document.getElementById('arena');
+  const player = document.getElementById('player');
+  const overlay = document.getElementById('overlay');
+  const finalScoreEl = document.getElementById('finalScore');
+  const leftBtn = document.getElementById('leftBtn');
+  const rightBtn = document.getElementById('rightBtn');
+  const startBtn = document.getElementById('startBtn');
+  const restartBtn = document.getElementById('restartBtn');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const speedEl = document.getElementById('speed');
+  const livesEl = document.getElementById('lives');
+
+  // lanes: 0=left,1=center,2=right
+  let playerLane = 1;
+  const laneX = (lane)=> ( (lane+0.5) * (100/3) ); // percent
+  let obstacles = [];
+  let running = false;
+  let lastTs = 0;
+  let spawnTimer = 0;
+  let baseSpawn = 1100; // ms
+  let baseSpeed = 180; // px/sec fall speed
+  let speedMult = 1.0;
+  let score = 0;
+  let best = Number(localStorage.getItem('cactus_best') || 0);
+  let lives = 3;
+
+  bestEl.textContent = String(best);
+  livesEl.textContent = String(lives);
+
+  function positionPlayer(){
+    const y = arena.clientHeight - 40;
+    player.style.left = laneX(playerLane) + '%';
+    player.style.top = y + 'px';
+  }
+
+  function spawnObstacle(){
+    const o = document.createElement('div');
+    o.className = 'obstacle';
+    o.textContent = '🌵';
+    o.dataset.lane = String(Math.floor(Math.random()*3));
+    o.style.left = laneX(Number(o.dataset.lane)) + '%';
+    o.style.top = '-30px';
+    arena.appendChild(o);
+    obstacles.push({el:o, y:-30});
+  }
+
+  function resetGame(){
+    obstacles.forEach(o=>o.el.remove());
+    obstacles = [];
+    running = false;
+    score = 0;
+    speedMult = 1.0;
+    lives = 3;
+    baseSpawn = 1100;
+    baseSpeed = 180;
+    spawnTimer = 0;
+    scoreEl.textContent = '0';
+    speedEl.textContent = speedMult.toFixed(1) + 'x';
+    livesEl.textContent = String(lives);
+    overlay.classList.remove('active');
+    positionPlayer();
+  }
+
+  function gameOver(){
+    running = false;
+    finalScoreEl.textContent = String(score);
+    overlay.classList.add('active');
+    if (score > best){
+      best = score;
+      localStorage.setItem('cactus_best', String(best));
+      bestEl.textContent = String(best);
+    }
+  }
+
+  function hitFlash(){
+    arena.classList.add('hitflash');
+    setTimeout(()=>arena.classList.remove('hitflash'), 250);
+  }
+
+  function update(dt){
+    // difficulty ramp
+    speedMult += dt * 0.00006; // slow growth
+    baseSpawn = Math.max(450, 1100 - score*2); // tighter spawns with score
+    speedEl.textContent = speedMult.toFixed(1) + 'x';
+
+    // spawn
+    spawnTimer -= dt;
+    if (spawnTimer <= 0){
+      spawnObstacle();
+      spawnTimer = baseSpawn;
+    }
+
+    // move obstacles
+    const fall = baseSpeed * speedMult * (dt/1000);
+    const h = arena.clientHeight;
+    for (let i=obstacles.length-1; i>=0; i--){
+      const o = obstacles[i];
+      o.y += fall;
+      o.el.style.top = o.y + 'px';
+
+      // collision: when near player y
+      if (o.y > h - 80 && o.y < h - 20){
+        const oLane = Number(o.el.dataset.lane);
+        if (oLane === playerLane){
+          // crash
+          o.el.remove();
+          obstacles.splice(i,1);
+          lives -= 1;
+          livesEl.textContent = String(lives);
+          hitFlash();
+          if (lives <= 0) return gameOver();
+          continue;
+        }
+      }
+
+      // passed
+      if (o.y > h + 30){
+        score += 1;
+        scoreEl.textContent = String(score);
+        o.el.remove();
+        obstacles.splice(i,1);
+      }
+    }
+  }
+
+  function loop(ts){
+    if (!running){ lastTs = ts; return; }
+    const dt = ts - lastTs;
+    lastTs = ts;
+    update(dt);
+    requestAnimationFrame(loop);
+  }
+
+  // Controls
+  function moveLeft(){ if (!running) return; playerLane = Math.max(0, playerLane-1); positionPlayer(); }
+  function moveRight(){ if (!running) return; playerLane = Math.min(2, playerLane+1); positionPlayer(); }
+
+  leftBtn.addEventListener('click', moveLeft, {passive:true});
+  rightBtn.addEventListener('click', moveRight, {passive:true});
+  arena.addEventListener('touchstart', (e)=>{
+    // tap left/right half inside arena
+    const rect = arena.getBoundingClientRect();
+    const x = e.touches[0].clientX - rect.left;
+    if (x < rect.width/2) moveLeft(); else moveRight();
+  }, {passive:true});
+
+  window.addEventListener('keydown', (e)=>{
+    if (e.key === 'ArrowLeft' || e.key === 'a') moveLeft();
+    if (e.key === 'ArrowRight' || e.key === 'd') moveRight();
+    if (e.key === ' ' && !running) start();
+  });
+
+  function start(){
+    resetGame();
+    running = true;
+    lastTs = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  startBtn.addEventListener('click', start);
+  restartBtn.addEventListener('click', start);
+
+  // init
+  positionPlayer();
+
+  // PWA registration
+  if ('serviceWorker' in navigator){
+    window.addEventListener('load', ()=>{
+      navigator.serviceWorker.register('service-worker.js');
+    });
+  }
+})();
+</script>
+</body>
+</html>
